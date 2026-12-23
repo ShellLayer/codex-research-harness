@@ -1,0 +1,349 @@
+"""Small, local, deterministic research verification CLI; no model calls."""
+from __future__ import annotations
+import argparse
+import hashlib
+import json
+import math
+import sys
+from collections import defaultdict
+from pathlib import Path
+from statistics import mean
+
+VERSION = "0.1.0"
+STAGES = ("explore", "design", "analysis", "write", "ready")
+PROFILES = {
+    "empirical": ("sample", "measures", "model", "identification", "robustness"),
+    "case": ("selection", "unit", "sources", "coding", "alternatives", "triangulation"),
+    "network": ("nodes", "edges", "boundaries", "window", "model", "sensitivity"),
+    "simulation": ("agents", "rules", "calibration", "validation", "seeds", "sensitivity"),
+    "proposal": ("policy_problem", "nearest_projects", "questions", "feasibility", "contribution"),
+}
+KINDS = {"source", "data", "code", "result", "case", "design", "literature", "manuscript"}
+CLAIM_STATUS = {"supported", "contradicted", "exploratory", "not_assessable"}
+RUBRIC = ("question", "theory", "method", "provenance", "interpretation", "reproducibility", "communication")
+
+
+def load(path):
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def save(path, obj):
+    path = Path(path)
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def digest(obj):
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
+def file_digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def inside(root, rel):
+    p = Path(rel)
+    if p.is_absolute() or p.drive or ".." in p.parts:
+        raise ValueError(f"not a project-relative path: {rel}")
+    root = root.resolve()
+    target = (root / p).resolve()
+    if not target.is_relative_to(root) or not target.is_file():
+        raise ValueError(f"missing or outside project: {rel}")
+    return target
+
+
+def design_digest(state, standards):
+    return digest({"design": {k: state[k] for k in ("method", "question", "design")},
+                   "standards": standards})
+
+
+def snapshot(root):
+    state = load(root / "state.json")
+    return digest({
+        "standards": load(root / "standards.json"),
+        "state": {k: v for k, v in state.items() if k not in ("review", "acceptance")},
+    })
+
+
+def initialize(root, method):
+    root = Path(root)
+    # Existing studies are never overwritten.
+    root.mkdir(parents=True, exist_ok=False)
+    for name in ("data/raw", "data/derived", "analysis", "literature", "manuscript", "records"):
+        (root / name).mkdir(parents=True)
+    save(root / "standards.json", {
+        "schema_version": 1, "method": method,
+        "significance_alpha": 0.05,
+        "report_nulls": True, "no_outcome_optimization": True,
+        "max_exploratory_candidates": 3,
+        "preferred_tools": ["R", "Python"],
+        "review_rubric": list(RUBRIC),
+    })
+    save(root / "state.json", {
+        "method": method, "stage": "explore", "question": "",
+        "candidates": [], "design": {k: "" for k in PROFILES[method]},
+        "design_approval": None, "evidence": [], "claims": [], "deviations": [],
+        "executor": "", "review": None, "acceptance": None,
+    })
+    cli = str(Path(__file__).resolve())
+    (root / "AGENTS.md").write_text(
+        "# Research project instructions\n\n"
+        "Read GOALS.md, PLANS.md, standards.json and state.json first. "
+        "The researcher's question, evidence and frozen design control work; do not optimize for significance. "
+        "Keep original data intact, label exploration, preserve null findings and record deviations. "
+        "Use current authorized sources and link claims to specific evidence. "
+        "Never invent approvals, citations, results or independent reviews. "
+        "Stop when evidence is insufficient or the agreed phase is finished. "
+        "Run the local checker at each milestone.\n\n"
+        f'CLI: python "{cli}" check .\n'
+        "Change this local path if moving computers. External sharing/submission needs separate authorization.\n",
+        encoding="utf-8")
+    (root / "GOALS.md").write_text(
+        "# Research goal\n\nQuestion: to be agreed.\n"
+        "Success: credible, traceable evidence and a defensible contribution, not a desired p-value.\n"
+        "Stop: insufficient evidence, unresolved serious flaws or the agreed milestone.\n", encoding="utf-8")
+    (root / "PLANS.md").write_text(
+        "# Research plan\n\nExplore up to three candidate questions; select with researcher.\n"
+        "Freeze design; analyze; write; conduct independent review and researcher acceptance.\n"
+        "Record actual decisions, deviations, test commands, results and next steps here.\n", encoding="utf-8")
+    (root / ".gitignore").write_text(
+        "*\n!.gitignore\n# Explicitly review before committing any private project file.\n",
+        encoding="utf-8")
+
+
+def add_evidence(root, eid, rel, kind, locator):
+    root = Path(root)
+    if not eid.strip() or kind not in KINDS or not locator.strip():
+        raise ValueError("evidence needs ID, recognized kind and locator")
+    p = inside(root, rel)
+    state = load(root / "state.json")
+    if any(e["id"] == eid for e in state["evidence"]):
+        raise ValueError("evidence ID already exists; create a new version")
+    state["evidence"].append({
+        "id": eid, "path": p.relative_to(root.resolve()).as_posix(),
+        "sha256": file_digest(p), "kind": kind, "locator": locator,
+    })
+    save(root / "state.json", state)
+
+
+def verify_proportion(root, claim, evidence):
+    """Check a structured proportion against an independent result record."""
+    stat = claim.get("proportion")
+    if stat is None:
+        return []
+    fields = ("numerator", "denominator", "percent")
+    if not isinstance(stat, dict) or any(k not in stat for k in fields):
+        return ["proportion not assessable: missing numerator/denominator/percent"]
+    if type(stat["numerator"]) is not int or type(stat["denominator"]) is not int or not (
+        0 <= stat["numerator"] <= stat["denominator"] and stat["denominator"] > 0
+    ) or type(stat["percent"]) not in (int, float) or not math.isfinite(stat["percent"]):
+        return ["invalid proportion"]
+    eid = stat.get("evidence_id")
+    if eid not in evidence or eid not in claim["evidence_ids"]:
+        return ["proportion evidence missing"]
+    try:
+        record = load(inside(root, evidence[eid]["path"]))
+        row = record["proportions"][stat["record_id"]]
+        if row["numerator"] != stat["numerator"] or row["denominator"] != stat["denominator"]:
+            return ["numerator/denominator do not match evidence"]
+        if not math.isclose(stat["percent"], 100 * stat["numerator"] / stat["denominator"], abs_tol=0.051, rel_tol=0):
+            return ["percentage does not match numerator/denominator (one-decimal reporting)"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ["proportion not assessable: evidence record unavailable"]
+    return []
+
+
+def check(root, stage=None):
+    root = Path(root)
+    state, standards = load(root / "state.json"), load(root / "standards.json")
+    stage = stage or state["stage"]
+    errors, warnings = [], []
+    def require(condition, message):
+        if not condition:
+            errors.append(message)
+    if stage not in STAGES:
+        raise ValueError("unknown stage")
+    level = STAGES.index(stage)
+    method = state["method"]
+    require(method in PROFILES and method == standards["method"], "method mismatch or unknown")
+    require(standards.get("schema_version") == 1, "unsupported standards schema")
+    alpha = standards.get("significance_alpha")
+    require(isinstance(alpha, (float, int)) and not isinstance(alpha, bool) and 0 < alpha < 1, "invalid reporting alpha")
+    require(standards.get("report_nulls") is True and standards.get("no_outcome_optimization") is True,
+            "integrity standards cannot be disabled")
+    require(len(state["candidates"]) <= 3, "more than three exploratory candidates")
+    if not state["question"].strip():
+        warnings.append("research question not yet agreed")
+    evidence = {}
+    for e in state["evidence"]:
+        eid = e["id"]
+        require(bool(eid.strip()) and eid not in evidence, f"missing/duplicate evidence ID {eid}")
+        evidence[eid] = e
+        require(e["kind"] in KINDS and bool(e["locator"].strip()), f"{eid}: kind/locator missing")
+        try:
+            require(file_digest(inside(root, e["path"])) == e["sha256"], f"{eid}: hash mismatch")
+        except (OSError, ValueError) as ex:
+            errors.append(f"{eid}: {ex}")
+    if level >= 1:
+        require(bool(state["question"].strip()), "question missing")
+        require(bool(state["executor"].strip()), "executor identity missing")
+        for field in PROFILES.get(method, ()):
+            require(bool(str(state["design"].get(field, "")).strip()), f"design missing {field}")
+    if level >= 2:
+        approval = state["design_approval"] or {}
+        require(bool(approval.get("researcher")) and bool(approval.get("date"))
+                and approval.get("digest") == design_digest(state, standards), "design/standards not frozen/approved or changed")
+        require(bool(evidence), "no provenance/evidence")
+        if method != "proposal":
+            require(any(e["kind"] in {"data", "case", "source"} for e in evidence.values()), "no source data/case evidence")
+            require(any(e["kind"] == "result" for e in evidence.values()), "no recorded results")
+            require(any(e["kind"] == "code" for e in evidence.values()) or method == "case",
+                    "no analysis code")
+        for deviation in state["deviations"]:
+            require(all(deviation.get(k) for k in ("description", "reason", "status")), "incomplete deviation")
+            require(deviation.get("status") in {"exploratory", "researcher_reviewed"}, "unresolved design deviation")
+    if level >= 3:
+        require(bool(state["claims"]), "no claim ledger")
+    ids = set()
+    for claim in state["claims"]:
+        cid = claim["id"]
+        require(bool(cid.strip()) and cid not in ids, f"missing/duplicate claim {cid}")
+        ids.add(cid)
+        require(bool(claim["statement"].strip()) and claim["status"] in CLAIM_STATUS, f"{cid}: invalid claim")
+        refs = claim["evidence_ids"]
+        require(all(ref in evidence for ref in refs), f"{cid}: unknown evidence ID")
+        if claim["status"] in {"supported", "contradicted"}:
+            require(bool(refs), f"{cid}: evidence required")
+            for error in verify_proportion(root, claim, evidence):
+                errors.append(f"{cid}: {error}")
+        if claim["status"] == "not_assessable":
+            warnings.append(f"{cid}: not assessable, do not present as a confirmed claim")
+    if level >= 4:
+        require(any(e["kind"] == "manuscript" for e in evidence.values()), "no frozen manuscript/artifact")
+        review = state["review"] or {}
+        current = snapshot(root)
+        require(bool(review.get("reviewer")) and review.get("reviewer") != state["executor"],
+                "independent review identity missing or same as executor")
+        require(review.get("snapshot") == current, "review not attached to current snapshot")
+        require(review.get("verdict") == "accept", "review not accepted")
+        ratings = review.get("ratings", {})
+        for dimension in RUBRIC:
+            rating = ratings.get(dimension, {})
+            score = rating.get("score")
+            require(isinstance(score, int) and not isinstance(score, bool) and 1 <= score <= 5
+                    and bool(rating.get("rationale")), f"review missing assessable {dimension}")
+        for finding in review.get("findings", []):
+            require(finding.get("severity") in {"critical", "major", "minor"}
+                    and finding.get("status") in {"resolved", "open", "not_assessable"}, "invalid review finding")
+            if finding.get("severity") in {"critical", "major"}:
+                require(finding.get("status") == "resolved", "unresolved serious review finding")
+        acceptance = state["acceptance"] or {}
+        require(bool(acceptance.get("researcher")) and bool(acceptance.get("date"))
+                and acceptance.get("snapshot") == current, "researcher acceptance missing/stale")
+        # Deliberately conservative: unresolved critical claims cannot be ready.
+        require(all(c["status"] != "not_assessable" for c in state["claims"]), "unassessable claims remain")
+    return {"stage": stage, "pass": not errors, "errors": errors, "warnings": warnings,
+            "meaning": "structural checks only; not scientific validation"}
+
+
+def calibration(doc):
+    if not all(doc.get(k) for k in ("evaluator_version", "rubric_version")):
+        raise ValueError("freeze evaluator and rubric version")
+    by_split = defaultdict(list)
+    seen = set()
+    for case in doc["cases"]:
+        cid, split = case["id"], case["split"]
+        if not cid or cid in seen or split not in {"tuning", "holdout"}:
+            raise ValueError("duplicate case or invalid split")
+        seen.add(cid)
+        vals = [case["expert"], *case["scores"]]
+        if (not case["scores"] or not all(type(x) is int and 1 <= x <= 5 for x in vals)
+                or type(case["critical"]) is not bool):
+            raise ValueError("ratings must be integers 1..5 with at least one repeat and critical boolean")
+        by_split[split].append(case)
+    result = {}
+    for split in ("tuning", "holdout"):
+        cases = by_split[split]
+        if not cases:
+            result[split] = {"n": 0, "status": "not_assessable"}
+            continue
+        critical = [c for c in cases if c["critical"]]
+        repeated = [c for c in cases if len(c["scores"]) >= 2]
+        result[split] = {
+            "n": len(cases),
+            "exact_agreement": mean(c["expert"] == c["scores"][0] for c in cases),
+            "mae": mean(abs(c["expert"] - c["scores"][0]) for c in cases),
+            "critical_n": len(critical),
+            "critical_false_pass_rate": mean(any(s >= 4 for s in c["scores"]) for c in critical) if critical else None,
+            "repeat_n": len(repeated),
+            "within_one_point_repeat_stability": mean(max(c["scores"]) - min(c["scores"]) <= 1 for c in repeated) if repeated else None,
+        }
+    return {"evaluator_version": doc["evaluator_version"], "rubric_version": doc["rubric_version"],
+            "metrics": result, "meaning": "descriptive calibration, not certification"}
+
+
+def rule_candidates(findings):
+    groups = defaultdict(set)
+    seen = set()
+    for f in findings:
+        if not f["id"] or f["id"] in seen:
+            raise ValueError("missing or duplicate finding ID")
+        seen.add(f["id"])
+        if f["confirmed"] is True and f["rule_key"] and f["artifact_id"]:
+            groups[f["rule_key"]].add(f["artifact_id"])
+    return [{"rule_key": k, "distinct_artifacts": sorted(v), "status": "candidate_only"}
+            for k, v in sorted(groups.items()) if len(v) >= 2]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=VERSION)
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("init")
+    p.add_argument("project", type=Path)
+    p.add_argument("--method", choices=PROFILES, default="empirical")
+    p = sub.add_parser("check")
+    p.add_argument("project", type=Path)
+    p.add_argument("--stage", choices=STAGES)
+    p = sub.add_parser("evidence")
+    p.add_argument("project", type=Path)
+    p.add_argument("id")
+    p.add_argument("path")
+    p.add_argument("--kind", choices=sorted(KINDS), required=True)
+    p.add_argument("--locator", required=True)
+    for name in ("snapshot", "design-digest"):
+        p = sub.add_parser(name)
+        p.add_argument("project", type=Path)
+    for name in ("calibration", "rules"):
+        p = sub.add_parser(name)
+        p.add_argument("file", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "init":
+            initialize(args.project, args.method)
+            result = {"created": str(args.project), "method": args.method}
+        elif args.command == "check":
+            result = check(args.project, args.stage)
+        elif args.command == "evidence":
+            add_evidence(args.project, args.id, args.path, args.kind, args.locator)
+            result = {"recorded": args.id}
+        elif args.command == "snapshot":
+            result = {"snapshot": snapshot(args.project)}
+        elif args.command == "design-digest":
+            result = {"digest": design_digest(load(args.project / "state.json"), load(args.project / "standards.json"))}
+        elif args.command == "calibration":
+            result = calibration(load(args.file))
+        else:
+            result = rule_candidates(load(args.file))
+        print(json.dumps(result, ensure_ascii=True, indent=2))
+        return 1 if args.command == "check" and not result["pass"] else 0
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as ex:
+        print(json.dumps({"error": str(ex)}, ensure_ascii=True), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

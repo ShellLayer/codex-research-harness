@@ -1,0 +1,10 @@
+{
+  "source": "Fisar et al. (2024), Reproducibility in Management Science, 70(3), 1349, Figure 1, upper two bars",
+  "doi": "10.1287/mnsc.2023.03556",
+  "source_url": "https://davetannenbaum.github.io/documents/Fisar%20et%20al%202024.pdf#page=7",
+  "note": "Reported rounded aggregate percentages and denominators visually checked against Figure 1. Numerator 283 is inferred from rounded aggregates; no article-level reproduction is claimed.",
+  "proportions": {
+    "verifiable_after_policy": {"numerator": 283, "denominator": 297, "percent": 95.3},
+    "all_assessed_after_policy": {"numerator": 283, "denominator": 419, "percent": 67.5}
+  }
+}

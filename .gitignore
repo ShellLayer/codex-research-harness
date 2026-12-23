@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+*.pem
+*.key
+*.pdf
+*.docx
+*.xlsx
+*.dta
+*.parquet
+*.csv
+*.zip
+private/
+studies/
