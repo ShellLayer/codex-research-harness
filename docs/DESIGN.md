@@ -21,7 +21,7 @@ Exploratory results are not confirmatory. A changed frozen design needs a record
 
 ## State contract
 
-`state.json` is the current structured research state. It contains the question and design, design/standards digest and researcher's approval declaration, evidence records (ID, relative path inside project, SHA-256, kind, locator), claim statements, deviations, and a review record. Before entering analysis, run `python harness.py design-digest STUDY`; the researcher records that digest, identity and date in the `design_approval` object. Before ready, record the actual manuscript/output as evidence with kind `manuscript`; set the stage, then freeze its snapshot. The snapshot excludes only the review and final acceptance fields so a reviewer and researcher can cite the same immutable digest. File hashes are always checked again. Never write a review in place of a researcher. Self-declared provenance and approval are auditable statements, not authentication.
+`state.json` is the current structured research state. It contains the question and design, design/standards digest and researcher's approval declaration, evidence records (ID, relative path inside project, SHA-256, kind, locator), claim statements, deviations, and a review record. Before entering analysis in a new study, use `design-propose` and `decide` to record the actual researcher approval of the exact design and standards. Legacy declarations are readable with a warning. See [the explicit decision protocol](LEARNING.md). Before ready, record the actual manuscript/output as evidence with kind `manuscript`; set the stage, then freeze its snapshot. The snapshot excludes the review, final acceptance and closure pointers so a reviewer and researcher can cite the same immutable digest. File hashes are always checked again. Never write a review in place of a researcher. Self-declared provenance and approval are auditable statements, not authentication.
 
 Evidence ID links a claim to a file and specific locator; it does not establish that the claim follows from the source. Source contents are reviewed independently. Reject absent, changed or escaping paths, incompatible labels, absent review and blocked critical findings. Retain non-assessable evidence as non-assessable, not a score of zero.
 
@@ -33,8 +33,10 @@ Original data stay read-only to research routines. Derived data and outputs have
 
 ## Evolution
 
+The private learning library holds generalized, independently reviewed cards with source hashes; keyword retrieval is bounded and method-specific. Repeated confirmed failures become candidates, not automatically enforced rules. See [Learning and decision records](LEARNING.md).
+
 After repeated genuine reviewer findings, propose a narrowly scoped deterministic gate where possible. Use pass/fail/evidence-insufficient fixtures; evaluate on untouched artifacts before enabling. Do not promote taste into a hard gate. Keep a versioned changelog. For findings requiring interpretation, improve review rubrics, not regexes.
 
-## Limits of 0.1
+## Limits of 0.2
 
-No persistent background execution, external submission, auto-publication, external data downloads, model calls, statistical engine, authenticated approval or automatic proof of literature claims. No gate promises significance or publication. Full Codex integration testing and independent reviewer calibration are future evaluation tasks.
+No automatic learning scheduler, identity authentication, persistent background execution, external submission, auto-publication, external data downloads, model calls, statistical engine, authenticated approval or automatic proof of literature claims. No gate promises significance or publication. Full Codex integration testing and independent reviewer calibration are future evaluation tasks.

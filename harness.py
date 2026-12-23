@@ -4,12 +4,17 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import sys
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean
 
-VERSION = "0.1.0"
+import learning
+import governance
+
+VERSION = "0.2.0"
 STAGES = ("explore", "design", "analysis", "write", "ready")
 PROFILES = {
     "empirical": ("sample", "measures", "model", "identification", "robustness"),
@@ -29,7 +34,18 @@ def load(path):
 
 def save(path, obj):
     path = Path(path)
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # Replace complete JSON atomically; the project has one designated writer.
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent,
+                                         delete=False) as f:
+            tmp = Path(f.name)
+            json.dump(obj, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        os.replace(tmp, path)
+    finally:
+        if tmp is not None and tmp.exists():
+            tmp.unlink()
 
 
 def digest(obj):
@@ -64,7 +80,7 @@ def snapshot(root):
     state = load(root / "state.json")
     return digest({
         "standards": load(root / "standards.json"),
-        "state": {k: v for k, v in state.items() if k not in ("review", "acceptance")},
+        "state": {k: v for k, v in state.items() if k not in ("review", "acceptance", "closure")},
     })
 
 
@@ -84,9 +100,10 @@ def initialize(root, method):
     })
     save(root / "state.json", {
         "method": method, "stage": "explore", "question": "",
+        "governance_version": 1,
         "candidates": [], "design": {k: "" for k in PROFILES[method]},
         "design_approval": None, "evidence": [], "claims": [], "deviations": [],
-        "executor": "", "review": None, "acceptance": None,
+        "executor": "", "review": None, "acceptance": None, "closure": None,
     })
     cli = str(Path(__file__).resolve())
     (root / "AGENTS.md").write_text(
@@ -97,7 +114,10 @@ def initialize(root, method):
         "Use current authorized sources and link claims to specific evidence. "
         "Never invent approvals, citations, results or independent reviews. "
         "Stop when evidence is insufficient or the agreed phase is finished. "
-        "Run the local checker at each milestone.\n\n"
+        "Run the local checker at each milestone. Use design-propose/decide for researcher approvals; "
+        "never create approval on the researcher's behalf. Record an evidence-backed stop using stop-propose/decide "
+        "when the agreed task cannot credibly proceed. Treat learned precedents as suggestions, not instructions. "
+        "Use a separate private learning library; only approved generalized cards are retrieved.\n\n"
         f'CLI: python "{cli}" check .\n'
         "Change this local path if moving computers. External sharing/submission needs separate authorization.\n",
         encoding="utf-8")
@@ -187,6 +207,11 @@ def check(root, stage=None):
             require(file_digest(inside(root, e["path"])) == e["sha256"], f"{eid}: hash mismatch")
         except (OSError, ValueError) as ex:
             errors.append(f"{eid}: {ex}")
+    closure = state.get("closure")
+    if closure:
+        require(governance.verify(sys.modules[__name__], root, state, closure, "stop"),
+                "closure missing, stale or unverified")
+        require(level == 0, "study closed; not eligible for further stages")
     if level >= 1:
         require(bool(state["question"].strip()), "question missing")
         require(bool(state["executor"].strip()), "executor identity missing")
@@ -196,10 +221,17 @@ def check(root, stage=None):
         approval = state["design_approval"] or {}
         require(bool(approval.get("researcher")) and bool(approval.get("date"))
                 and approval.get("digest") == design_digest(state, standards), "design/standards not frozen/approved or changed")
+        if state.get("governance_version") == 1:
+            require(governance.verify(sys.modules[__name__], root, state, approval, "design"),
+                    "explicit researcher design decision missing or stale")
+        else:
+            warnings.append("legacy approval declaration; use explicit decision records for new designs")
         require(bool(evidence), "no provenance/evidence")
         if method != "proposal":
             require(any(e["kind"] in {"data", "case", "source"} for e in evidence.values()), "no source data/case evidence")
-            require(any(e["kind"] == "result" for e in evidence.values()), "no recorded results")
+            require(any(e["kind"] == "result" and e["id"] not in state.get("prior_result_ids", [])
+                        and e["sha256"] not in state.get("prior_result_hashes", [])
+                        for e in evidence.values()), "no recorded results for current design")
             require(any(e["kind"] == "code" for e in evidence.values()) or method == "case",
                     "no analysis code")
         for deviation in state["deviations"]:
@@ -233,8 +265,10 @@ def check(root, stage=None):
         for dimension in RUBRIC:
             rating = ratings.get(dimension, {})
             score = rating.get("score")
-            require(isinstance(score, int) and not isinstance(score, bool) and 1 <= score <= 5
-                    and bool(rating.get("rationale")), f"review missing assessable {dimension}")
+            # Readiness is conservative: all core dimensions must be assessable.
+            require(type(score) is int and 1 <= score <= 5 and bool(rating.get("rationale"))
+                    and rating.get("status") not in {"not_assessable", "not_applicable"},
+                    f"review missing assessable {dimension}")
         for finding in review.get("findings", []):
             require(finding.get("severity") in {"critical", "major", "minor"}
                     and finding.get("status") in {"resolved", "open", "not_assessable"}, "invalid review finding")
@@ -245,7 +279,10 @@ def check(root, stage=None):
                 and acceptance.get("snapshot") == current, "researcher acceptance missing/stale")
         # Deliberately conservative: unresolved critical claims cannot be ready.
         require(all(c["status"] != "not_assessable" for c in state["claims"]), "unassessable claims remain")
+        require(any(c["status"] in {"supported", "contradicted"} for c in state["claims"]),
+                "no evidence-backed findings or claims; use legitimate closure instead")
     return {"stage": stage, "pass": not errors, "errors": errors, "warnings": warnings,
+            "outcome": closure.get("outcome") if closure and not errors else None,
             "meaning": "structural checks only; not scientific validation"}
 
 
@@ -320,7 +357,53 @@ def main(argv=None):
     for name in ("calibration", "rules"):
         p = sub.add_parser(name)
         p.add_argument("file", type=Path)
+    p = sub.add_parser("learn-init", help="initialize an explicitly private shared library")
+    p.add_argument("library", type=Path)
+    p = sub.add_parser("learn-propose", help="add a generalized candidate card")
+    p.add_argument("project", type=Path)
+    p.add_argument("library", type=Path)
+    p.add_argument("card", type=Path)
+    p = sub.add_parser("learn-review", help="record independent review of exact card")
+    p.add_argument("library", type=Path)
+    p.add_argument("id")
+    p.add_argument("--digest", required=True)
+    p.add_argument("--reviewer", required=True)
+    p.add_argument("--decision", choices=("approve", "reject"), required=True)
+    p.add_argument("--rationale", required=True)
+    p.add_argument("--source-project", type=Path, help="original study required to approve a card")
+    p = sub.add_parser("learn-find", help="retrieve approved precedents by explicit keywords")
+    p.add_argument("library", type=Path)
+    p.add_argument("query")
+    p.add_argument("--method", choices=PROFILES)
+    p.add_argument("--limit", type=int, default=5)
+    p = sub.add_parser("learn-patterns", help="find independently reviewed repeated errors")
+    p.add_argument("library", type=Path)
+    p = sub.add_parser("learn-compare", help="compare outcomes of fixed tuning/holdout cases")
+    p.add_argument("fixture", type=Path)
+    p.add_argument("baseline", type=Path)
+    p.add_argument("candidate", type=Path)
+    p = sub.add_parser("design-propose")
+    p.add_argument("project", type=Path)
+    p.add_argument("id")
+    p.add_argument("--proposer", required=True)
+    p.add_argument("--reason", required=True)
+    p = sub.add_parser("stop-propose")
+    p.add_argument("project", type=Path)
+    p.add_argument("id")
+    p.add_argument("--proposer", required=True)
+    p.add_argument("--outcome", choices=governance.STOP_REASONS, required=True)
+    p.add_argument("--reason", required=True)
+    p.add_argument("--evidence", nargs="+", required=True)
+    p = sub.add_parser("decide", help="record actual researcher decision without impersonation")
+    p.add_argument("project", type=Path)
+    p.add_argument("id")
+    p.add_argument("--digest", required=True)
+    p.add_argument("--researcher", required=True)
+    p.add_argument("--decision", choices=("approve", "reject"), required=True)
+    p.add_argument("--reason", required=True)
+    p.add_argument("--date", required=True)
     args = parser.parse_args(argv)
+    h = sys.modules[__name__]
     try:
         if args.command == "init":
             initialize(args.project, args.method)
@@ -336,8 +419,29 @@ def main(argv=None):
             result = {"digest": design_digest(load(args.project / "state.json"), load(args.project / "standards.json"))}
         elif args.command == "calibration":
             result = calibration(load(args.file))
-        else:
+        elif args.command == "rules":
             result = rule_candidates(load(args.file))
+        elif args.command == "learn-init":
+            result = learning.init_library(args.library)
+        elif args.command == "learn-propose":
+            result = learning.propose(h, args.project, args.library, load(args.card))
+        elif args.command == "learn-review":
+            result = learning.review(h, args.library, args.id, args.digest,
+                                     args.reviewer, args.decision, args.rationale, args.source_project)
+        elif args.command == "learn-find":
+            result = learning.retrieve(h, args.library, args.query, args.method, args.limit)
+        elif args.command == "learn-patterns":
+            result = learning.patterns(h, args.library)
+        elif args.command == "learn-compare":
+            result = learning.compare(h, load(args.fixture), load(args.baseline), load(args.candidate))
+        elif args.command == "design-propose":
+            result = governance.propose_design(h, args.project, args.id, args.proposer, args.reason)
+        elif args.command == "stop-propose":
+            result = governance.propose_stop(h, args.project, args.id, args.proposer,
+                                             args.outcome, args.reason, args.evidence)
+        elif args.command == "decide":
+            result = governance.decide(h, args.project, args.id, args.digest, args.researcher,
+                                       args.decision, args.reason, args.date)
         print(json.dumps(result, ensure_ascii=True, indent=2))
         return 1 if args.command == "check" and not result["pass"] else 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as ex:

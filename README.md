@@ -41,7 +41,7 @@ The generated project is private by default in the sense that substantive projec
 ### Workflow
 
 1. **Explore:** identify at most three consequential, distinguishable research questions; document competing explanations, closest literature, feasible evidence and counterevidence; stopping without a viable finding is valid.
-2. **Design:** freeze the question and design before confirmatory analysis, explicitly mark exploration; obtain actual researcher approval. 
+2. **Design:** freeze the question and design before confirmatory analysis, explicitly mark exploration; use the separate design-propose and decide records for actual researcher approval.
 3. **Analyze:** preserve original data; record provenance, code, results, nulls, sample choices, deviations, robustness and uncertainty.
 4. **Write:** bind each empirical claim to an identified evidence record; state association vs causality accurately.
 5. **Review and finish:** freeze a snapshot, run machine checks, obtain an independent review and researcher sign-off. A machine pass confirms structure and traceability, **not** truth, novelty, ethics or causal identification.
@@ -54,6 +54,8 @@ python harness.py calibration path/to/reviewer-calibration.json
 python harness.py rules path/to/review-findings.json
 ```
 
+6. **Learn:** propose generalized local experience cards, independently review source evidence, retrieve only approved precedents, and identify repeat errors for future tests. A documented stop is a legitimate outcome. See [the learning and governance guide](docs/LEARNING.md).
+
 See [the design and limitations](docs/DESIGN.md), [the evaluation contract](docs/EVALUATION.md), [the Codex integration guide](docs/CODEX.md), and the [public denominator-fidelity example](examples/README.md). Use the commands shown by `python harness.py --help`.
 
 ## Why this exists
@@ -62,4 +64,4 @@ A research checklist guides attention; a harness also checks whether the require
 
 Inspired by OpenAI's [Harness Engineering](https://openai.com/index/harness-engineering/), [Iterating Development Workflows with Codex](https://developers.openai.com/cookbook/examples/codex/iterating-development-workflows-with-codex), [Using Goals in Codex](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex), and [Testing Agent Skills](https://developers.openai.com/blog/eval-skills). Also draws on [Grok's independent review and rule-promotion practice](https://grok.com/news/how-we-built-grok-android) and [AWS's expert calibration example](https://aws.amazon.com/blogs/machine-learning/calibrate-llm-judges-with-human-experts-using-dataset-generation-in-amazon-bedrock-agentcore-evaluation/). These approaches are adapted, not copied; scientific judgment remains distinct from software correctness.
 
-Version 0.1.0 · MIT.
+Version 0.2.0 · MIT.

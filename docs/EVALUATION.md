@@ -35,3 +35,7 @@ An independent reviewer sees the frozen snapshot, evidence and rubric, not the a
 ```
 
 `rules` reports recurring confirmed findings across **distinct artifacts** as candidates for rule promotion. It does not create or enable checks without human review and held-out regression tests.
+
+## Comparing revisions
+
+Use `learn-compare` on a fixed, versioned set of tuning and held-out cases to report exact agreement, both types of misclassification, insufficient-evidence false passes and critical false passes. See [the learning guide](LEARNING.md). Results supplied by the evaluator are not authentic independent evaluations merely because the format passes.

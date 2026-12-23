@@ -30,9 +30,10 @@ class HarnessTests(unittest.TestCase):
         s = self.state()
         s.update(question="Synthetic demonstration?", executor="demo-executor")
         s["design"] = {k: "Synthetic documented choice" for k in h.PROFILES["empirical"]}
-        s["design_approval"] = {"researcher": "demo-researcher", "date": "2026-01-01",
-                                "digest": h.design_digest(s, h.load(self.root / "standards.json"))}
         self.save(s)
+        proposal = h.governance.propose_design(h, self.root, "D1", "demo-executor", "Synthetic design")
+        h.governance.decide(h, self.root, "D1", proposal["digest"], "demo-researcher",
+                            "approve", "Synthetic research approval", "2026-01-01")
         self.evidence("E1", "data", {"synthetic": True})
         self.evidence("E2", "code", {"synthetic": True})
         self.evidence("E3", "result", {"proportions": {"A": {"numerator": 9, "denominator": 12}}})
@@ -168,6 +169,16 @@ class HarnessTests(unittest.TestCase):
         self.ready()
         s = self.state()
         s["review"]["findings"] = [{"severity": "critical", "status": "open"}]
+        self.save(s)
+        self.assertFalse(h.check(self.root, "ready")["pass"])
+
+    def test_review_missing_evidence_not_a_pass(self):
+        self.ready()
+        s = self.state()
+        s["review"]["ratings"]["method"] = {"status": "not_applicable", "rationale": "synthetic exception"}
+        self.save(s)
+        self.assertFalse(h.check(self.root, "ready")["pass"])
+        s["review"]["ratings"]["method"]["status"] = "not_assessable"
         self.save(s)
         self.assertFalse(h.check(self.root, "ready")["pass"])
 
