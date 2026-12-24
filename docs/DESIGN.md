@@ -7,6 +7,14 @@
 * Independent reviewers examine the frozen artifact and source evidence; ideally a human expert calibrates them. An agent's self-declaration of independence is not proof.
 * `harness.py` checks local data structure, evidence-file hashes, reference integrity, phase-specific requirements, declared independence and snapshot binding. It never declares a theoretical proposition or causal effect true.
 
+## Common standard and project records
+
+The immutable versioned criteria registry in `quality.py` is canonical. It deterministically renders the public and generated project `RESEARCH_STANDARD.md`; these are human-readable views, not separately editable policy definitions. `standards.json` stores only project-specific settings and the registry version/digest. The standard document, registry digest, state version and project preference settings must agree. A pin mismatch blocks machine verification. The separate `RESEARCH.md` is the working narrative (question, design, progress and preferences), while structured state and decision records control evidence and approval. Do not duplicate raw research content in the registry.
+
+`verify` uses the existing structural checker, groups its observable issues by criterion, and adds evidence-linked independent reviewer assessments. At readiness each applicable criterion needs a grounded declared score of at least 4; conditional exceptions need a reason and evidence. No mean score masks a serious deficiency. In an earlier study stage, the report shows pending criteria without proving the research complete. A review digest binds the stated researcher acceptance to the exact review as well as the existing snapshot. This is declarative accountability, not identity authentication or scientific certification.
+
+Legacy 0.1/0.2 projects need no migration: `check`, decision records and snapshot digests remain compatible. `verify` labels them legacy/unpinned and applies the current standard as a supplementary review, not retroactive approval. Existing GOALS/PLANS are not deleted or silently replaced. A researcher may create a new v0.3 revision if formally adopting a new standard; retain old evidence and approval records. Never silently change a frozen design or standard.
+
 ## Profiles
 
 The general lifecycle stays constant. Depending on the method selected when initializing, the design has different fields:
@@ -37,6 +45,6 @@ The private learning library holds generalized, independently reviewed cards wit
 
 After repeated genuine reviewer findings, propose a narrowly scoped deterministic gate where possible. Use pass/fail/evidence-insufficient fixtures; evaluate on untouched artifacts before enabling. Do not promote taste into a hard gate. Keep a versioned changelog. For findings requiring interpretation, improve review rubrics, not regexes.
 
-## Limits of 0.2
+## Limits of 0.3
 
-No automatic learning scheduler, identity authentication, persistent background execution, external submission, auto-publication, external data downloads, model calls, statistical engine, authenticated approval or automatic proof of literature claims. No gate promises significance or publication. Full Codex integration testing and independent reviewer calibration are future evaluation tasks.
+No automatic learning scheduler, identity authentication, persistent background execution, external submission, auto-publication, external data downloads, model calls, statistical engine, authenticated approval or automatic proof of literature claims. The machine does not parse all manuscript claims, actually rerun a statistical model, validate source meaning or assign reviewer scores. The new anchored rubric and passing threshold are provisional and require real independent expert calibration. No gate promises significance or publication. Full Codex integration testing and independent reviewer calibration are future evaluation tasks.

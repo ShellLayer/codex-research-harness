@@ -4,7 +4,43 @@ Freeze the artifact, rubric and evaluator version. On tuning examples, compare A
 
 ## Rubric
 
-Score assessable items 1–5 with evidence and a rationale: research question/contribution, theory/mechanism, methodological fit, data provenance, interpretation, reproducibility, communication. Evidence unavailable or not applicable is a separate `not_assessable` status; unresolved critical items block readiness. Indicate whether each result is supported, contradicted, exploratory, or not assessable. Ask a second reader when uncertain and retain disagreements instead of averaging them away. A mean score is never authorization to ignore an integrity or identification failure.
+The [common quality standard](../RESEARCH_STANDARD.md) provides explicit 1–5 anchors for seven common and each selected-method criterion. Use the independent reviewer to evaluate every applicable criterion with evidence and rationale; the software does not judge the theory or assign a score. The provisional readiness policy requires each applicable rating >=4, not an average. A lower score calls for repair or a justified stop; missing evidence is not a score of zero. An explicit `not_applicable` assessment is allowed only for a conditional criterion and must explain why using registered evidence. Never use a desired result or reviewer score as an optimization target.
+
+Use `python harness.py verify STUDY --stage ready` to get the actual snapshot, standard version/digest and criterion IDs. Provide the independent reviewer the frozen artifact, the selected rubric and source evidence, not the author's desired answer. Record actual reviewer assessments in `state.json.review` (the agent/program maintains this record). Its common `ratings` entries are compatible with the prior structural check. Add the selected profile ratings to the same mapping, not a second rubric. Example of one synthetic **partial** record:
+
+```json
+{
+  "reviewer": "synthetic-independent",
+  "snapshot": "<actual snapshot from verify>",
+  "verdict": "revise",
+  "quality_standard_version": "<actual version from verify>",
+  "quality_standard_digest": "<actual digest from verify>",
+  "ratings": {
+    "question": {
+      "status": "assessed",
+      "score": 3,
+      "rationale": "A closest-work comparison remains incomplete.",
+      "evidence_ids": ["E1"]
+    },
+    "empirical.construct": {
+      "status": "evidence_insufficient",
+      "rationale": "Independent construct validation is missing."
+    },
+    "empirical.mechanism": {
+      "status": "not_applicable",
+      "rationale": "The study makes no mechanism or subgroup claim.",
+      "evidence_ids": ["M1"]
+    }
+  },
+  "findings": []
+}
+```
+
+Use actual IDs and fill **all** common and applicable selected-method criteria. Do not invent evidence or copy synthetic judgments into real studies. Run verify again after recording the independent review. The report's `quality_review_digest` is the exact review digest when the reviewer is bound to the current standard and snapshot. On actual researcher acceptance, record `researcher`, `date`, `snapshot`, and that `quality_review_digest` in `state.json.acceptance`. Any review edit requires a fresh actual acceptance; any change to the frozen study requires a fresh review. Record reviewer disagreements and unresolved findings; these are declared records, not cryptographic authentication of people.
+
+`verify` statuses: machine and reviewer `pass` mean only the specific checked requirement or declared score met the contract; `fail` means deficiency; `evidence_insufficient` means cannot assess; `reviewer_required` means no current bound assessment; `not_applicable` means no registered structured case, a criterion not due at this milestone or an allowable conditional exception. Read each check's scope and `required_now`. An early-stage pass does not imply readiness. The legacy `check` command is structural only; use `verify` for 0.3 readiness.
+
+The anchored rubric has not been calibrated against expert judgments at scale. Fixed synthetic regression tests verify implementation behavior, not reviewer accuracy.
 
 ## Calibration JSON
 
